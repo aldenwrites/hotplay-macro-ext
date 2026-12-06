@@ -1,0 +1,181 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>hotplay-macro</title>
+<style>
+:root { --bg:#111418; --panel:#1a1f26; --line:#2a313b; --text:#e6e9ee; --dim:#8b95a3; --acc:#4da3ff; --ok:#3fbf7f; --bad:#ff5d5d; --warn:#f0b43c; }
+* { box-sizing:border-box; }
+body { margin:0; background:var(--bg); color:var(--text); font:14px/1.4 system-ui, sans-serif; }
+button, select, input { font:inherit; color:var(--text); background:#232a33; border:1px solid var(--line); border-radius:6px; padding:5px 9px; }
+button { cursor:pointer; } button:hover:not(:disabled) { border-color:var(--acc); } button:disabled { opacity:.45; cursor:default; }
+button.pri { background:var(--acc); border-color:var(--acc); color:#06121f; font-weight:600; }
+button.danger { border-color:#6a2b2b; color:#ffb3b3; }
+button.on { background:#16324f; border-color:var(--acc); }
+input[type=number] { width:72px; } input.url { width:100%; }
+header { display:flex; gap:12px; align-items:center; padding:10px 16px; border-bottom:1px solid var(--line); background:var(--panel); flex-wrap:wrap; }
+header h1 { font-size:16px; margin:0 8px 0 0; }
+.dim { color:var(--dim); } .ok { color:var(--ok); } .bad { color:var(--bad); } .warn { color:var(--warn); }
+main { display:grid; grid-template-columns: minmax(0, 1.35fr) minmax(360px, 1fr); gap:14px; padding:14px 16px; }
+@media (max-width: 1100px) { main { grid-template-columns: 1fr; } }
+.panel { background:var(--panel); border:1px solid var(--line); border-radius:10px; padding:12px; }
+.panel h2 { font-size:13px; text-transform:uppercase; letter-spacing:.06em; color:var(--dim); margin:0 0 10px; font-weight:600; }
+.bar { display:flex; gap:6px; align-items:center; flex-wrap:wrap; margin-bottom:8px; }
+.view { position:relative; display:inline-block; max-width:100%; line-height:0; border:1px solid var(--line); border-radius:6px; overflow:hidden; background:#000; min-height:120px; min-width:200px; }
+.view img { max-width:100%; display:block; cursor:crosshair; }
+/* Button / Scan mode: no crosshair; a box follows the element under the mouse (like an inspector) */
+.view.inspect img { cursor:pointer; }
+.hoverbox { position:absolute; pointer-events:none; border:2px solid #4da3ff; background:rgba(77,163,255,.18); border-radius:3px; box-shadow:0 0 0 1px rgba(0,0,0,.5); transition:left .06s, top .06s, width .06s, height .06s; z-index:3; }
+.hoverbox.weak { border-style:dashed; border-color:#f0b43c; background:rgba(240,180,60,.12); }
+.hoverbox.picked { border-color:#3fbf7f; background:rgba(63,191,127,.25); }
+.hoverbox span { position:absolute; left:-2px; bottom:100%; margin-bottom:2px; white-space:nowrap; font:600 11px/1.5 ui-monospace,monospace; color:#000; background:#4da3ff; padding:0 5px; border-radius:3px; max-width:340px; overflow:hidden; text-overflow:ellipsis; }
+.hoverbox.weak span { background:#f0b43c; } .hoverbox.picked span { background:#3fbf7f; }
+.hoverbox.below span { bottom:auto; top:100%; margin:2px 0 0; }
+.view .mark { position:absolute; transform:translate(-50%,-50%); width:20px; height:20px; border-radius:50%; background:rgba(77,163,255,.85); color:#fff; font:600 11px/20px system-ui; text-align:center; pointer-events:none; box-shadow:0 0 0 2px rgba(0,0,0,.5); }
+.view .mark.hl { background:var(--warn); color:#000; width:26px; height:26px; line-height:26px; }
+.view .mark.scan { background:rgba(77,163,255,.95); color:#000; border-radius:50% 50% 4px 4px; }
+.scanNote { font-size:12px; color:var(--acc); margin:4px 0 0 28px; }
+table.watch td { padding:4px 8px; } table.watch button { padding:2px 8px; }
+.view .mark.button { background:rgba(240,180,60,.9); color:#000; border-radius:4px; }
+.orl { color:var(--warn); font-weight:700; }
+.btnfp { display:inline-block; max-width:260px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; vertical-align:middle; font-family:ui-monospace,monospace; font-size:12px; }
+.view .mark.move { background:rgba(160,120,255,.85); } .view .mark.scroll { background:rgba(63,191,127,.85); }
+.view .busy { position:absolute; right:8px; top:8px; background:rgba(0,0,0,.65); padding:3px 8px; border-radius:5px; line-height:1.3; font-size:12px; }
+.chips { display:flex; gap:6px; flex-wrap:wrap; margin:8px 0 0; }
+.chip { font-size:12px; padding:3px 8px; border:1px solid var(--line); border-radius:12px; cursor:pointer; max-width:260px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+.chip.cur { border-color:var(--acc); background:#16324f; }
+.steps { list-style:none; margin:0 0 10px; padding:0; max-height:46vh; overflow:auto; }
+.steps li { display:flex; gap:6px; align-items:center; padding:5px 4px; border-bottom:1px solid var(--line); flex-wrap:wrap; }
+.steps li:hover { background:#202731; }
+.steps .n { width:22px; color:var(--dim); text-align:right; font-variant-numeric:tabular-nums; }
+.steps .t { font-weight:600; width:66px; }
+.steps .f { flex:1; display:flex; gap:4px; align-items:center; flex-wrap:wrap; min-width:160px; }
+.steps .res { width:100%; font-size:12px; padding-left:28px; }
+.adds { display:flex; gap:5px; flex-wrap:wrap; margin-bottom:10px; }
+.adds button { font-size:12.5px; padding:4px 8px; }
+.profiles { display:grid; grid-template-columns:repeat(auto-fill, minmax(210px,1fr)); gap:4px 10px; margin:6px 0 10px; font-size:13px; }
+.profiles label { display:flex; gap:6px; align-items:center; white-space:nowrap; overflow:hidden; }
+.runs { width:100%; border-collapse:collapse; font-size:13px; }
+.runs td, .runs th { padding:5px 6px; border-bottom:1px solid var(--line); text-align:left; vertical-align:top; }
+.runs th { color:var(--dim); font-weight:500; }
+.runs tr.r { cursor:pointer; } .runs tr.r:hover { background:#202731; }
+.runs .detail td { background:#151a20; font-size:12.5px; }
+#login { max-width:300px; margin:15vh auto; text-align:center; }
+#login input { width:100%; text-align:center; font-size:22px; letter-spacing:.3em; margin:10px 0; }
+#toast { position:fixed; bottom:16px; left:50%; transform:translateX(-50%); background:#232a33; border:1px solid var(--line); padding:8px 14px; border-radius:8px; display:none; max-width:90vw; z-index:9; }
+.help { font-size:12.5px; color:var(--dim); margin:6px 0 0; }
+.dirty { color:var(--warn); font-size:12px; }
+.where { font-weight:700; font-size:11.5px; letter-spacing:.04em; border-radius:5px; padding:3px 6px; }
+.where.prime { background:#1f3b2a; border-color:#2f6b45; color:#9be3b5; }
+.where.stay { color:var(--dim); }
+.where.newest { background:#3b2f1a; border-color:#7a5a22; color:#f3cf86; }
+button.viewbtn.on.prime { background:#1f3b2a; border-color:#3fbf7f; } button.viewbtn.on.newest { background:#3b2f1a; border-color:#f0b43c; }
+.chip.prime { border-color:#2f6b45; } .chip.newest { border-color:#7a5a22; }
+.chip .tag { font-weight:700; font-size:10.5px; margin-right:4px; }
+[hidden] { display:none !important; } /* author display rules (flex) would otherwise override `hidden` */
+.view .empty { position:absolute; inset:0; display:flex; align-items:center; justify-content:center; color:var(--dim); line-height:1.4; padding:20px; text-align:center; }
+/* extension: one browser, no PIN, no fleet */
+#logout, #hosts, #selHosts { display:none !important; }
+</style>
+</head>
+<body>
+<div id="login" hidden>
+  <h1>hotplay-macro</h1>
+  <form id="loginForm"><input id="pin" type="password" inputmode="numeric" autocomplete="current-password" placeholder="PIN" autofocus><button class="pri" style="width:100%">Open</button></form>
+  <p id="loginErr" class="bad"></p>
+</div>
+
+<div id="app" hidden>
+<header>
+  <h1>hotplay-macro</h1>
+  <label class="dim">Profile <select id="prof"></select></label>
+  <span id="profInfo" class="dim"></span>
+  <span style="flex:1"></span>
+  <span id="hosts" class="dim" title="fleet mode: this page controls the profiles of every host; each host runs its own"></span>
+  <span id="running" class="dim"></span>
+  <button id="stopAll" class="danger" title="stop every running, queued and watching macro">Stop all</button>
+  <button id="logout">Log out</button>
+</header>
+
+<main>
+  <section class="panel">
+    <h2>Live view — click the picture to record</h2>
+    <div class="bar">
+      <span class="dim">Tab:</span>
+      <button class="viewbtn prime on" data-view="prime" title="the pinned YouTube tab (hotplay pins the one it keeps playing); else the first YouTube watch tab">PRIME</button>
+      <button class="viewbtn newest" data-view="newest" title="the most recently opened tab">NEWEST</button>
+      <span class="dim" id="viewNote"></span>
+    </div>
+    <div class="bar">
+      <span class="dim">A click on the picture adds:</span>
+      <button data-mode="scan" title="watch for a button: when it shows up, the steps below the Scan step run, then it watches again (it never clicks it)">Scan</button>
+      <button data-mode="button" title="click a button, link or control: the macro finds that component again wherever it is, instead of clicking a fixed point">Button</button>
+      <button data-mode="click" class="on">Click</button>
+      <button data-mode="double">Double-click</button>
+      <button data-mode="move">Hover</button>
+      <button data-mode="down">Scroll ↓</button>
+      <button data-mode="up">Scroll ↑</button>
+      <span style="flex:1"></span>
+      <label title="also do it in the browser right away, so you can record the next step on the new page"><input type="checkbox" id="live" checked> do it live</label>
+      <label><input type="checkbox" id="auto" checked> auto-refresh</label>
+      <button id="refresh">Refresh</button>
+    </div>
+    <div class="view" id="view"><img id="shot" alt=""><div id="marks"></div><div class="hoverbox" id="hoverBox" hidden><span></span></div><div class="empty" id="viewEmpty" hidden></div><div class="busy" id="viewBusy" hidden></div></div>
+    <div class="chips" id="tabs"></div>
+    <p class="help">Every step acts on <b>PRIME</b> (the YouTube tab hotplay keeps playing) or <b>NEWEST</b> (the tab opened most recently). A click on the picture records a step for the tab shown. When a click opens a new tab, the view follows it to NEWEST. In a run, NEWEST only means tabs that run opened, and the run closes them at the end. Points are page pixels: they fit other profiles with the same screen size and the same page layout. <b>Button</b> records the component instead (its words, id, link): a run finds it wherever it is now, waits for it to appear, and clicks inside it — so it works on any screen size. For a button whose words change (an ad's CTA: "Learn more", "Shop now"…), set the step to <b>any words · same place</b>: it then finds the same kind of element near the same spot in its container.</p>
+  </section>
+
+  <section class="panel">
+    <h2>Macro</h2>
+    <div class="bar">
+      <select id="macroSel"></select>
+      <button id="newMacro">New</button>
+      <button id="delMacro" class="danger">Delete</button>
+    </div>
+    <div class="bar">
+      <input id="mName" placeholder="macro name" style="flex:1">
+      <button id="save" class="pri">Save</button>
+      <span id="dirty" class="dirty"></span>
+    </div>
+    <div class="adds">
+      <button data-add="scan-ad" title="the steps below run each time a new ad starts playing (on PRIME)">+ Scan: new ad</button>
+      <button data-add="scan-video" title="the steps below run each time a new video starts playing (on PRIME)">+ Scan: new video</button>
+      <button data-add="wait">+ Wait</button>
+      <button data-add="goto">+ Open link</button>
+      <button data-add="newtab">+ New tab</button>
+      <button data-add="close">+ Close tab</button>
+      <button data-add="back">+ Browser back</button>
+      <button data-add="key">+ Key</button>
+    </div>
+    <ol class="steps" id="steps"></ol>
+    <div class="bar"><button id="tryAll" title="play the whole macro on the profile shown on the left (unsaved changes included)">▶ Play here</button><span class="dim" id="tryInfo"></span></div>
+
+    <h2 style="margin-top:16px">Run on profiles</h2>
+    <div class="bar"><button id="selAll">All</button><button id="selNone">None</button><span id="selHosts"></span><span class="dim" id="selCount"></span></div>
+    <div class="profiles" id="profs"></div>
+    <div class="dim" id="hiddenInfo" style="font-size:12.5px;margin:-4px 0 8px"></div>
+    <div class="bar">
+      <button id="runNow" class="pri">Run once now</button>
+      <span class="dim">or repeat every</span><input type="number" id="every" min="1" max="1440" value="10"><span class="dim">min</span>
+      <button id="schedOn">Start repeating</button><button id="schedOff">Stop repeating</button>
+    </div>
+    <div class="dim" id="schedInfo"></div>
+  </section>
+
+  <section class="panel" style="grid-column:1/-1">
+    <div id="watchBox" hidden>
+      <h2>Looping (24/7) <span class="dim" style="font-weight:400;font-size:12.5px">— macros with a Scan step: each waits for its trigger, runs the steps after Scan, then waits again; it remembers what it already fired on, across restarts too</span></h2>
+      <table class="runs watch"><thead><tr><th>Profile</th><th>Macro</th><th>Now</th><th>Fired</th><th>Last fired</th><th></th></tr></thead><tbody id="watches"></tbody></table>
+    </div>
+    <h2>Runs</h2>
+    <table class="runs"><thead><tr><th>When</th><th>Profile</th><th>Macro</th><th>Result</th><th>Took</th><th>By</th></tr></thead><tbody id="runs"></tbody></table>
+  </section>
+</main>
+</div>
+<div id="toast"></div>
+
+<script src="shim.js"></script>
+<script src="ui.js"></script>
+</body>
+</html>

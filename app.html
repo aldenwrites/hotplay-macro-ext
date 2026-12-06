@@ -1,0 +1,56 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>hotplay-macro (extension)</title>
+<style>
+:root { --bg:#111418; --panel:#1a1f26; --line:#2a313b; --text:#e6e9ee; --dim:#8b95a3; --acc:#4da3ff; --ok:#3fbf7f; --bad:#ff5d5d; }
+* { box-sizing:border-box; }
+html, body { margin:0; height:100%; background:var(--bg); color:var(--text); font:14px/1.4 system-ui, sans-serif; }
+body { display:flex; flex-direction:column; }
+nav { display:flex; gap:6px; align-items:center; padding:8px 14px; border-bottom:1px solid var(--line); background:var(--panel); flex-wrap:wrap; }
+nav b { margin-right:8px; }
+nav button, .set button, .set input { font:inherit; color:var(--text); background:#232a33; border:1px solid var(--line); border-radius:6px; padding:5px 10px; cursor:pointer; }
+nav button.on { background:#16324f; border-color:var(--acc); }
+.dim { color:var(--dim); }
+iframe { flex:1; width:100%; border:0; }
+.set { display:none; padding:14px 18px; max-width:880px; }
+.set.on { display:block; }
+.set label { display:block; margin:10px 0; }
+.set input[type=text], .set input[type=number] { width:160px; cursor:text; }
+.set h3 { margin:18px 0 6px; font-size:14px; }
+.set p { color:var(--dim); margin:6px 0; }
+#msg { margin-left:8px; }
+.ok { color:var(--ok); } .bad { color:var(--bad); }
+code { background:#232a33; padding:1px 5px; border-radius:4px; }
+</style>
+</head>
+<body>
+<nav>
+  <b>hotplay-macro <span class="dim">(extension)</span></b>
+  <button data-tab="macros" class="on">Macros</button>
+  <button data-tab="logs">Logs</button>
+  <button data-tab="settings">Settings</button>
+  <span style="flex:1"></span>
+  <span class="dim" id="who"></span>
+</nav>
+<iframe id="macros" src="ui.html" title="macros"></iframe>
+<iframe id="logs" src="logs.html" title="logs" hidden></iframe>
+<div class="set" id="settings">
+  <label>Profile name <input type="text" id="pname"> <span class="dim">— how this browser is named in runs and logs (e.g. the slot name, to compare with the CDP version)</span></label>
+  <label>Runs at once <input type="number" id="maxp" min="1" max="10"> <span class="dim">— max_parallel (one browser can only run one at a time anyway)</span></label>
+  <button id="saveSet">Save</button><span id="msg"></span>
+
+  <h3>Macros: export / import</h3>
+  <p>The format is hotplay-macro's <code>macros.json</code> (<code>{"macros":[…]}</code>): a file from the CDP version imports here as is, and an export from here works there.</p>
+  <button id="exp">Export macros.json</button>
+  <label style="display:inline">… or import: <input type="file" id="imp" accept=".json,application/json"></label>
+
+  <h3>How it drives the browser</h3>
+  <p>Through <code>chrome.debugger</code>: the same DevTools commands the CDP version sends over the browser's debugging port (trusted mouse events, page code, screenshots), but from inside the browser, so no <code>--remote-debugging-port</code> is needed. While it is attached to a tab Chrome shows the bar "… started debugging this browser"; start Chrome with <code>--silent-debugger-extension-api</code> to hide it.</p>
+  <p>Test page (tab following, moving buttons, ad-like CTA): <a id="tp" class="dim" target="_blank" rel="noopener"></a></p>
+</div>
+<script src="app.js"></script>
+</body>
+</html>

@@ -1,0 +1,59 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><title>test page</title>
+<style>
+body { margin:0; font:16px system-ui, sans-serif; background:#f4f1ea; }
+a, button { position:fixed; left:20px; width:240px; height:60px; font-size:18px; display:flex; align-items:center; justify-content:center; border:2px solid #333; border-radius:8px; background:#fff; color:#000; text-decoration:none; cursor:pointer; }
+#open { top:20px; } #count { top:100px; }
+.box { position:fixed; background:#222; border-radius:6px; }
+.box a.cta-btn { position:absolute; left:auto; top:auto; width:110px; height:32px; font-size:13px; background:#3ea6ff; border:0; }
+#n { pointer-events:none; position:fixed; left:300px; top:20px; font-size:64px; font-weight:700; }
+</style></head>
+<body>
+<a id="open" target="_blank">open a new tab</a>
+<button id="count">count</button>
+<div id="n"></div>
+<script>
+// hotplay-macro's own test page: page N opens page N+1 in a NEW TAB; "count" counts clicks.
+// The buttons sit at fixed spots (open: 140,50 · count: 140,130) so one macro fits every screen.
+const n = +new URLSearchParams(location.search).get('n') || 1;
+let c = 0;
+const show = () => { document.title = `test page ${n} · ${c} clicks`; document.getElementById('n').textContent = `page ${n} · ${c}`; };
+document.getElementById('open').href = `?n=${n + 1}`;
+document.getElementById('open').textContent = `page ${n}: open page ${n + 1}`;
+document.getElementById('count').textContent = `page ${n}: count`;
+document.getElementById('count').onclick = () => { c++; show(); };
+show();
+// ?move=1: the buttons land somewhere random on every load (a fixed point would miss them)
+// ?late=N: the buttons appear only after N seconds (a button step waits for them)
+const q = new URLSearchParams(location.search);
+if (q.get('move') && !q.get('cta')) [document.getElementById('open'), document.getElementById('count')].forEach((b, i) => {
+  const half = Math.max(80, innerHeight / 2);   // open in the top half, count in the bottom half: they never overlap
+  b.style.left = Math.round(Math.random() * Math.max(0, innerWidth - 260)) + 'px';
+  b.style.top = Math.round(i * half + Math.random() * Math.max(0, half - 70)) + 'px';
+});
+if (q.get('move')) document.getElementById('open').href = `?n=${n + 1}&move=1${q.get('late') ? '&late=' + q.get('late') : ''}`;
+if (+q.get('late')) { for (const b of document.querySelectorAll('a,button')) b.style.display = 'none'; setTimeout(() => { for (const b of document.querySelectorAll('a,button')) b.style.display = ''; }, +q.get('late') * 1000); }
+// ?cta=1: an "ad" box (#ad) with a CTA whose words change on every load, plus two decoys with the
+// same look: one in another box (#other) at the same relative spot, one in the ad's corner.
+// Only the real CTA opens the next page. With &move=1 the ad box moves/resizes a bit and the CTA jitters.
+if (q.get('cta')) {
+  const W = ['Ask Bid', 'Learn Us', 'Shop now', 'Install', 'Learn more', 'Sign up', 'Get offer', 'Visit site', 'Book now', 'Watch'];
+  const pick = () => W[Math.floor(Math.random() * W.length)];
+  const mv = !!q.get('move'), j = k => mv ? (Math.random() * 2 - 1) * k : 0;
+  const mk = (id, l, t, w) => { const b = document.createElement('div'); b.className = 'box'; b.id = id; Object.assign(b.style, { left: l + 'px', top: t + 'px', width: w + 'px', height: Math.round(w / 2) + 'px' }); document.body.append(b); return b; };
+  const cta = (box, href, css) => { const a = document.createElement('a'); a.className = 'cta-btn'; a.textContent = pick(); a.href = href; a.target = '_blank'; Object.assign(a.style, css); box.append(a); };
+  const ad = mk('ad', 20 + j(15), 180 + j(10), 320 + j(30)), other = mk('other', 360, 180, 200);
+  cta(ad, `?n=${n + 1}&cta=1${mv ? '&move=1' : ''}`, { right: 12 + j(6) + 'px', bottom: 12 + j(6) + 'px' });
+  cta(ad, '?decoy=corner', { left: '8px', top: '8px' });
+  cta(other, '?decoy=otherbox', { right: '12px', bottom: '12px' });
+  // ?blink=ON,OFF: the real CTA shows ON s, hides OFF s, over and over, with new words each time it
+  // comes back (a Scan step test). The tab title counts how often it has appeared: "appear N".
+  if (q.get('blink')) {
+    const [on, off] = q.get('blink').split(',').map(Number), real = ad.querySelector('a.cta-btn');
+    let k = 0; real.style.display = 'none'; document.title = 'appear 0';
+    const show = () => { real.textContent = pick(); real.style.display = ''; document.title = 'appear ' + (++k); setTimeout(() => { real.style.display = 'none'; setTimeout(show, off * 1000); }, on * 1000); };
+    setTimeout(show, off * 1000);
+  }
+}
+</script>
+</body></html>
