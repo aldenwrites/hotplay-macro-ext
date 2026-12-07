@@ -266,14 +266,21 @@ const PAGE_PLAYER = `(() => {
 // Clicking an ad's button pauses YouTube. On the fleet hotplay pressed play again; here nothing would, so
 // the video stayed paused after the first round, no further ad came, and the scan never fired again.
 // Presses play only on a paused video that has not ended (the player's own API first, like its button).
-const PAGE_RESUME = `(() => {
+const PAGE_PLAYSTATE = `(() => { const v = document.querySelector('video'); return v ? { v: true, paused: v.paused, ended: v.ended } : { v: false }; })()`;
+// play as the person would (sent as a user gesture): the player's own call, then the video's; says why not
+const PAGE_PLAY = `(async () => {
   const pl = document.getElementById('movie_player'), v = document.querySelector('video');
-  if (!v) return 'no video';
-  if (!v.paused) return 'playing';
-  if (v.ended) return 'ended';
-  try { if (pl && typeof pl.playVideo === 'function') pl.playVideo(); else v.play(); } catch { try { v.play(); } catch {} }
-  return 'resumed';
+  try { if (pl && typeof pl.playVideo === 'function') pl.playVideo(); } catch {}
+  try { await v.play(); return 'ok'; } catch (e) { return (e && e.name ? e.name + ': ' : '') + String(e && e.message || e).slice(0, 120); }
 })()`;
+// the player's own play button (never the video: a click on an ad's picture opens the advertiser)
+const PAGE_PLAYBTN = `(() => {
+  const b = document.querySelector('#movie_player .ytp-play-button');
+  if (!b) return null;
+  const r = b.getBoundingClientRect();
+  return r.width > 4 && r.height > 4 ? { x: Math.round(r.left + r.width / 2), y: Math.round(r.top + r.height / 2) } : null;
+})()`;
+const PAGE_PLAYER_BOX = `(() => { const p = document.getElementById('movie_player'); if (!p) return null; const r = p.getBoundingClientRect(); return { x: Math.round(r.left + r.width / 2), y: Math.round(r.bottom - Math.min(40, r.height / 6)) }; })()`;
 // "Sponsored 1 of 2 x.com" → "1/2"; '' when the label has no pod counter. The rest of the label comes and
 // goes with the player controls, so only this part tells one ad from the next.
 const adCounter = s => { const m = String(s || '').match(/(\d+)\s*(?:of|dari)\s*(\d+)/i); return m ? m[1] + '/' + m[2] : ''; };
@@ -410,7 +417,28 @@ class Driver {
   pick(...a) { return this.lock(() => this._pick(...a)); }
   selCount(...a) { return this.lock(() => this._selCount(...a)); }
   probePlayer(...a) { return this.lock(() => this._probePlayer(...a)); }
-  resumePrime() { return this.lock(async () => { const { id } = await this.resolve('prime'); await this.use(id); return this.evaluate(PAGE_RESUME, 5000); }); }
+  // presses play on PRIME and checks that it took: first play() as a user gesture, then a real click on the
+  // player's play button. { r: 'playing' | 'ended' | 'no video' | 'resumed' | 'still paused', how, why }
+  resumePrime() {
+    return this.lock(async () => {
+      const { id } = await this.resolve('prime'); await this.use(id);
+      const st = () => this.evaluate(PAGE_PLAYSTATE, 4000);
+      let s = await st();
+      if (!s.v) return { r: 'no video' };
+      if (s.ended) return { r: 'ended' };
+      if (!s.paused) return { r: 'playing' };
+      const g = await this.cdp.send('Runtime.evaluate', { expression: PAGE_PLAY, returnByValue: true, awaitPromise: true, userGesture: true }, this.session, 6000).catch(e => ({ result: { value: e.message } }));
+      const why = (g && g.result && g.result.value) || '?';
+      await sleep(700); s = await st();
+      if (!s.paused) return { r: 'resumed', how: 'play' };
+      // the controls show while the mouse is over the player; then click its play button
+      const p = await this.evaluate(PAGE_PLAYER_BOX, 4000).catch(() => null);
+      if (p) { await this.front(); await this.input('Input.dispatchMouseEvent', { type: 'mouseMoved', x: p.x, y: p.y, button: 'none' }).catch(() => {}); await sleep(400); }
+      const b = await this.evaluate(PAGE_PLAYBTN, 4000).catch(() => null);
+      if (b) { await this.press(b.x, b.y); await sleep(800); s = await st(); if (!s.paused) return { r: 'resumed', how: "clicked the player's play button" }; }
+      return { r: 'still paused', why: why === 'ok' ? 'play() said ok but the video stayed paused' + (b ? ', and the play button did not help' : ', no play button to click') : why };
+    });
+  }
   probe(...a) { return this.lock(() => this._probe(...a)); }
   // a wait step touches no tab, so it does not hold the others up
   step(s) { return s && s.type === 'wait' ? this._step(s) : this.lock(() => this._step(s)); }
@@ -1317,11 +1345,15 @@ class App {
     const d = this.driver(profile); await d.ensure();
     for (const t of await d.openedSince(since)) await d.cdp.send('Target.closeTarget', { targetId: t }).catch(() => {});
   }
+  // at most one try every 10 s; says once what happened (not every second)
   async resumeAfterRound(w) {
+    if (now() < (w.resumeNext || 0)) return;
+    w.resumeNext = now() + 10_000;
     try {
       const r = await this.driver(w.profile).resumePrime();
-      if (r === 'resumed') { w.resumes = (w.resumes || 0) + 1; act('The video was paused after the macro → pressed play'); }
-    } catch (e) { log(`${w.profile}: could not resume the video after the round: ${e.message}`); }
+      if (r.r === 'resumed') { w.resumes = (w.resumes || 0) + 1; w.resumeFails = 0; act(`The video was paused → pressed play ✓ (${r.how})`); }
+      else if (r.r === 'still paused') { w.resumeFails = (w.resumeFails || 0) + 1; if (w.resumeFails <= 3) act(`The video is paused and did not start: ${r.why}${w.resumeFails < 3 ? ' — trying again in 10 s' : ' — giving up on this pause'}`, 'bad'); if (w.resumeFails >= 3) w.resumeUntil = 0; }
+    } catch (e) { act(`Could not press play: ${e.message}`, 'bad'); }
   }
   unwatch(w, why) { if (!w.stopped) act(`Loop "${(this.store.get(w.macroId) || {}).name || '?'}" ended: ${why}`, why === 'stopped' ? 'info' : 'warn'); w.stopped = true; w.end = why; if (this.watchers.get(w.key) === w) { this.watchers.delete(w.key); this.saveWatchers(); } }
 
@@ -1341,7 +1373,7 @@ class App {
         w.state = 'running the steps before Scan (once)';
         setup = true;
         w.setupAt = now();
-        if (!(await this.runOne({ macroId: w.macroId, profile: w.profile, by: w.by }, { from: 0, to: k, watch: w, keepTabs: true }))) readyAt = now() + 30_000;
+        await this.runOne({ macroId: w.macroId, profile: w.profile, by: w.by }, { from: 0, to: k, watch: w, keepTabs: true });
         continue;
       }
       setup = true;
@@ -1395,7 +1427,7 @@ class App {
           else { isNew = !c.ad && !!c.vid && c.vid !== w.lastVid; if (!c.ad && c.vid && c.vid !== w.lastVid) { w.lastVid = c.vid; this.saveWatchersSoon(); } }
           if (isNew) { w.pending = descPlayer(c); w.pendingC = c; w.waitSaid = false; }
           if (sc.kind === 'ad' && !c.ad && w.pending) { w.pending = null; act('The ad ended before the macro could start', 'warn'); } // the ad ended before it could fire
-          if (w.pending && now() < readyAt && !w.waitSaid) { w.waitSaid = true; act(`New ${sc.kind} found — waiting ${Math.ceil((readyAt - now()) / 1000)} s (cooldown) before starting the macro`); }
+          if (w.pending && now() < readyAt && !w.waitSaid) { w.waitSaid = true; act(`New ${sc.kind} found — waiting ${Math.ceil((readyAt - now()) / 1000)} s (the Scan step's cooldown, set to ${sc.cooldown} s) before starting the macro`); }
           if (w.pending && now() >= readyAt) {
             const what = w.pending; w.pending = null;
             // the ad it fires on: its length may only be known a probe later (a fresh page), so take the
@@ -1406,8 +1438,8 @@ class App {
             const pre = [{ i: k + 1, type: 'scan', ok: true, ms: 0, detail: `new ${sc.kind}: ${what}${sc.kind === 'ad' && w.lastAd ? ` [len ${w.lastAd.dur ?? '?'}s at ${w.lastAd.t ?? '?'}s]` : ''}${w.fired > 1 ? ` (fired ${w.fired}× since ${new Date(w.since).toLocaleString()})` : ''}` }];
             const ok = await this.runOne({ macroId: w.macroId, profile: w.profile, by: w.by }, { from: k + 1, pre, watch: w, since: 0 });
             if (!ok) w.failed++;
-            readyAt = now() + Math.max(sc.cooldown, ok ? 0 : 30) * 1000;
-            w.resumeUntil = now() + 90_000;
+            readyAt = now() + (sc.cooldown || 0) * 1000; // only the Scan step's own cooldown, also after a failed round
+            w.resumeUntil = now() + 90_000; w.resumeFails = 0; w.resumeNext = 0;
             await this.resumeAfterRound(w);
             act(`Back to scanning for a new ${sc.kind}`);
             continue;
@@ -1436,7 +1468,7 @@ class App {
             const pre = [{ i: k + 1, type: 'scan', ok: true, ms: 0, detail: `found ${f.desc}${w.fired > 1 ? ` (fired ${w.fired}× since ${new Date(w.since).toLocaleString()})` : ''}` }];
             const ok = await this.runOne({ macroId: w.macroId, profile: w.profile, by: w.by }, { from: k + 1, pre, watch: w, since: 0 });
             if (!ok) w.failed++;
-            readyAt = now() + Math.max(sc.cooldown, ok ? 0 : 30) * 1000;
+            readyAt = now() + (sc.cooldown || 0) * 1000; // only the Scan step's own cooldown, also after a failed round
             if (sc.rearm === 'cooldown') w.armed = true;
             continue;
           }
