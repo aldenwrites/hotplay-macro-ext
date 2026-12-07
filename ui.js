@@ -23,8 +23,14 @@ $('#loginForm').onsubmit = async e => {
 $('#logout').onclick = async () => { await api('logout', {}).catch(() => {}); showLogin(); };
 
 // ---- state ------------------------------------------------------------------
+let openFromUrl = new URLSearchParams(location.search).get('m');
 async function poll() {
-  try { S = await api('state'); renderState(); } catch {}
+  try {
+    S = await api('state'); renderState();
+    // opened from the toolbar popup on one macro (app.html?m=<id>): show it once
+    if (openFromUrl && S.macros.some(m => m.id === openFromUrl)) { openMacro(openFromUrl); $('#macroSel').value = openFromUrl; }
+    openFromUrl = null;
+  } catch {}
 }
 function prof() { return $('#prof').value; }
 function renderState() {

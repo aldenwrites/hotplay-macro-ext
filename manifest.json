@@ -5,8 +5,21 @@
   "version": "0.1.0",
   "description": "Record and run mouse macros (clicks, buttons, scans for new ads/videos, 24/7 loops) in this browser — the hotplay-macro engine, run from an extension instead of over a DevTools port.",
   "minimum_chrome_version": "118",
-  "permissions": ["debugger", "tabs", "storage", "unlimitedStorage", "alarms"],
-  "background": { "service_worker": "background.js" },
-  "action": { "default_title": "hotplay-macro: open the editor" },
-  "icons": { "128": "icon128.png" }
+  "permissions": [
+    "debugger",
+    "tabs",
+    "storage",
+    "unlimitedStorage",
+    "alarms"
+  ],
+  "background": {
+    "service_worker": "background.js"
+  },
+  "action": {
+    "default_title": "hotplay-macro: activity",
+    "default_popup": "popup.html"
+  },
+  "icons": {
+    "128": "icon128.png"
+  }
 }

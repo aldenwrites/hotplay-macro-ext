@@ -1,0 +1,32 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><title>hotplay-macro</title>
+<style>
+:root { --bg:#14161a; --fg:#e7e9ee; --dim:#8b93a3; --line:#2a2f38; --ok:#3ecf8e; --bad:#ff6b6b; --warn:#f5b041; --acc:#6aa8ff; }
+@media (prefers-color-scheme: light) { :root { --bg:#fff; --fg:#1b1f24; --dim:#667085; --line:#e4e7ec; --ok:#12805c; --bad:#c0392b; --warn:#b26a00; --acc:#1d5fd1; } }
+* { box-sizing:border-box; }
+body { margin:0; width:420px; max-height:580px; background:var(--bg); color:var(--fg); font:12.5px/1.4 system-ui, sans-serif; }
+header { display:flex; align-items:center; gap:8px; padding:10px 12px; border-bottom:1px solid var(--line); position:sticky; top:0; background:var(--bg); }
+header b { font-size:13.5px; } header .sp { flex:1; }
+button { font:inherit; padding:4px 9px; border-radius:6px; border:1px solid var(--line); background:transparent; color:var(--fg); cursor:pointer; }
+button:hover { border-color:var(--acc); } button.pri { background:var(--acc); border-color:var(--acc); color:#fff; }
+section { padding:8px 12px; border-bottom:1px solid var(--line); }
+h2 { margin:0 0 6px; font-size:11px; text-transform:uppercase; letter-spacing:.05em; color:var(--dim); font-weight:600; }
+.row { padding:6px 8px; margin:0 -8px; border-radius:6px; cursor:pointer; }
+.row:hover { background:color-mix(in srgb, var(--acc) 12%, transparent); }
+.name { font-weight:600; } .name::after { content:' ›'; color:var(--dim); font-weight:400; }
+.dim { color:var(--dim); } .ok { color:var(--ok); } .bad { color:var(--bad); } .warn { color:var(--warn); }
+.state { color:var(--dim); overflow-wrap:anywhere; }
+.log { font:11px/1.45 ui-monospace, monospace; color:var(--dim); white-space:pre-wrap; overflow-wrap:anywhere; max-height:170px; overflow:auto; }
+.empty { color:var(--dim); padding:2px 0; }
+.runline { display:flex; gap:6px; } .runline .t { color:var(--dim); flex:none; width:52px; }
+.runline .d { flex:1; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+</style></head>
+<body>
+<header><b>hotplay-macro</b><span class="dim" id="sum"></span><span class="sp"></span>
+  <button id="stop" title="stop every loop and run">Stop all</button>
+  <button id="open" class="pri" title="open the editor (macros, logs, settings)">Open editor</button></header>
+<section><h2>Loops</h2><div id="loops"></div></section>
+<section><h2>Recent runs</h2><div id="runs"></div></section>
+<section><h2>Activity log</h2><div class="log" id="log"></div></section>
+<script src="popup.js"></script>
+</body></html>

@@ -1573,10 +1573,4 @@ chrome.runtime.onInstalled.addListener(d => { ready.then(() => log(`extension ${
 chrome.alarms.create('tick', { periodInMinutes: 0.5 });
 chrome.alarms.onAlarm.addListener(() => { ready.then(() => { try { app.schedTick(); app.pump(); } catch {} }); });
 
-// the toolbar button opens the editor (or brings an open one forward)
-chrome.action.onClicked.addListener(async () => {
-  const url = chrome.runtime.getURL('app.html');
-  const [t] = await chrome.tabs.query({ url: url + '*' });
-  if (t) { await chrome.tabs.update(t.id, { active: true }); await chrome.windows.update(t.windowId, { focused: true }); }
-  else await chrome.tabs.create({ url });
-});
+// the toolbar button shows popup.html (activity: loops, runs, log); it opens the editor from there

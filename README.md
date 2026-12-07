@@ -26,7 +26,8 @@ you measure comes from *extension vs CDP*, not from different macro logic.
 
 1. `git clone https://github.com/aldenwrites/hotplay-macro-ext`
 2. `chrome://extensions` → switch on **Developer mode** → **Load unpacked** → pick the folder.
-3. Click the extension's toolbar button: the editor opens in a tab.
+3. Click the extension's toolbar button: a popup shows what it is doing (loops with their state, recent
+   runs, the activity log). **Open editor**, or a click on a macro there, opens the editor (on that macro).
 
 Keep Developer mode **on**. Chrome 157 disables an unpacked extension that reloads itself
 (`unsupportedDeveloperExtension`) when Developer mode is off.
@@ -129,6 +130,7 @@ ads). The code is the same as the CDP version's.
 
 - `manifest.json`: MV3, permissions `debugger`, `tabs`, `storage`, `unlimitedStorage`, `alarms`
 - `background.js`: the engine (ExtCDP transport + hotplay-macro's Driver/App + the API the pages call)
+- `popup.html` / `popup.js`: the toolbar popup (activity; opens the editor)
 - `app.html` / `app.js`: the shell (Macros · Logs · Settings)
 - `ui.html` / `ui.js`, `logs.html` / `logs.js`: hotplay-macro's editor and Logs pages
 - `shim.js`: `fetch('/api/…')` → message to the service worker

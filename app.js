@@ -38,5 +38,8 @@ $('imp').onchange = async e => {
   e.target.value = '';
 };
 $('tp').href = $('tp').textContent = TEST_PAGE;
+// from the toolbar popup: app.html?m=<macro id> opens the editor on that macro
+const openM = new URLSearchParams(location.search).get('m');
+if (openM) $('macros').src = 'ui.html?m=' + encodeURIComponent(openM);
 loadSettings().catch(e => msg(e.message, true));
 show((location.hash || '#macros').slice(1).replace(/[^a-z]/g, '') || 'macros');
