@@ -226,7 +226,19 @@ const PAGE_PLAYER = `(() => {
   const vd = pl && typeof pl.getVideoData === 'function' ? pl.getVideoData() : {};
   return { ad, badge, player: !!pl, vid: (!ad && vd && vd.video_id) || new URL(location.href).searchParams.get('v') || '',
     title: ad ? '' : String((vd && vd.title) || document.title.replace(/ - YouTube$/, '')).slice(0, 60),
-    t: v ? Math.round(v.currentTime * 10) / 10 : null, dur: v && isFinite(v.duration) ? Math.round(v.duration * 10) / 10 : null };
+    t: v ? Math.round(v.currentTime * 10) / 10 : null, dur: v && isFinite(v.duration) ? Math.round(v.duration * 10) / 10 : null,
+    paused: v ? v.paused : null, ended: v ? v.ended : null };
+})()`;
+// Clicking an ad's button pauses YouTube. On the fleet hotplay pressed play again; here nothing would, so
+// the video stayed paused after the first round, no further ad came, and the scan never fired again.
+// Presses play only on a paused video that has not ended (the player's own API first, like its button).
+const PAGE_RESUME = `(() => {
+  const pl = document.getElementById('movie_player'), v = document.querySelector('video');
+  if (!v) return 'no video';
+  if (!v.paused) return 'playing';
+  if (v.ended) return 'ended';
+  try { if (pl && typeof pl.playVideo === 'function') pl.playVideo(); else v.play(); } catch { try { v.play(); } catch {} }
+  return 'resumed';
 })()`;
 // "Sponsored 1 of 2 x.com" → "1/2"; '' when the label has no pod counter. The rest of the label comes and
 // goes with the player controls, so only this part tells one ad from the next.
@@ -364,6 +376,7 @@ class Driver {
   pick(...a) { return this.lock(() => this._pick(...a)); }
   selCount(...a) { return this.lock(() => this._selCount(...a)); }
   probePlayer(...a) { return this.lock(() => this._probePlayer(...a)); }
+  resumePrime() { return this.lock(async () => { const { id } = await this.resolve('prime'); await this.use(id); return this.evaluate(PAGE_RESUME, 5000); }); }
   probe(...a) { return this.lock(() => this._probe(...a)); }
   // a wait step touches no tab, so it does not hold the others up
   step(s) { return s && s.type === 'wait' ? this._step(s) : this.lock(() => this._step(s)); }
@@ -1265,6 +1278,12 @@ class App {
     const d = this.driver(profile); await d.ensure();
     for (const t of await d.openedSince(since)) await d.cdp.send('Target.closeTarget', { targetId: t }).catch(() => {});
   }
+  async resumeAfterRound(w) {
+    try {
+      const r = await this.driver(w.profile).resumePrime();
+      if (r === 'resumed') { w.resumes = (w.resumes || 0) + 1; log(`${w.profile}: the video was paused after the round → pressed play`); }
+    } catch (e) { log(`${w.profile}: could not resume the video after the round: ${e.message}`); }
+  }
   unwatch(w, why) { w.stopped = true; w.end = why; if (this.watchers.get(w.key) === w) { this.watchers.delete(w.key); this.saveWatchers(); } }
 
   async watchLoop(w) {
@@ -1325,8 +1344,13 @@ class App {
             const ok = await this.runOne({ macroId: w.macroId, profile: w.profile, by: w.by }, { from: k + 1, pre, watch: w, since: 0 });
             if (!ok) w.failed++;
             readyAt = now() + Math.max(sc.cooldown, ok ? 0 : 30) * 1000;
+            w.resumeUntil = now() + 90_000;
+            await this.resumeAfterRound(w);
             continue;
           }
+          // a pause that the round left behind (the ad's click, a tab switch) is undone; a pause long after
+          // a round is the person's and is left alone
+          if (c.paused && !c.ended && now() < (w.resumeUntil || 0)) await this.resumeAfterRound(w);
           w.state = `waiting for a new ${sc.kind} · now: ${descPlayer(c)}${w.pending ? ` · fires in ${Math.ceil((readyAt - now()) / 1000)}s` : ''}`;
         } catch (e) { w.state = `scan error (retrying): ${e.message}`; w.err = e.message; await sleep(3000); }
         await sleep(sc.every * 1000);

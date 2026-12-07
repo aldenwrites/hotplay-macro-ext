@@ -78,6 +78,11 @@ that run opened.
 
   hotplay would read and write these over the browser's DevTools port (the extension's
   `service_worker` target). That adapter is **not** written: nothing here changes hotplay.
+- **The video is resumed after each ad/video round.** Clicking an ad's button pauses YouTube. On the
+  fleet, hotplay presses play again; an extension runs without hotplay, so it does this itself: right
+  after the round, and for 90 s after it (a pause the round left behind). A pause long after a round is
+  yours and is left alone. Without this the video stayed paused after the first ad, no second ad came,
+  and the loop never fired again.
 - **Signed-out profiles** are not detected (hotplay's `status.json` is not readable here).
 - **Service worker lifetime.** Chrome stops an idle extension worker after ~30 s. While a run, loop,
   queue or schedule exists, the worker keeps itself awake. If it is stopped anyway (or the browser
@@ -113,6 +118,9 @@ It is the same page hotplay-macro serves at `/testpage`:
   duplicate); a file with no macros is refused with a message
 - editor and Logs pages load inside the extension and show the live picture, macros, runs and logs,
   with no page errors
+
+- **ad loop on a fake player** (ads only while playing, the ad's button pauses the video, like YouTube):
+  75 s → before the fix 1 round, then paused on the first ad; after it 4 rounds, 4 ok, still playing
 
 **Not tested yet**: the ad and video scans against real YouTube (this needs a signed-in profile with
 ads). The code is the same as the CDP version's.
