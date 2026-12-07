@@ -16,7 +16,11 @@ h2 { margin:0 0 6px; font-size:11px; text-transform:uppercase; letter-spacing:.0
 .name { font-weight:600; } .name::after { content:' ›'; color:var(--dim); font-weight:400; }
 .dim { color:var(--dim); } .ok { color:var(--ok); } .bad { color:var(--bad); } .warn { color:var(--warn); }
 .state { color:var(--dim); overflow-wrap:anywhere; }
-.log { font:11px/1.45 ui-monospace, monospace; color:var(--dim); white-space:pre-wrap; overflow-wrap:anywhere; max-height:170px; overflow:auto; }
+.act { max-height:260px; overflow:auto; }
+.ev { display:flex; gap:8px; padding:3px 0; border-bottom:1px dashed color-mix(in srgb, var(--line) 70%, transparent); }
+.ev .t { flex:none; width:58px; color:var(--dim); font-variant-numeric:tabular-nums; }
+.ev .x { flex:1; overflow-wrap:anywhere; }
+.ev.start .x { font-weight:600; color:var(--acc); } .ev.ok .x { color:var(--fg); } .ev.bad .x { color:var(--bad); } .ev.warn .x { color:var(--warn); } .ev.info .x { color:var(--dim); }
 .empty { color:var(--dim); padding:2px 0; }
 .runline { display:flex; gap:6px; } .runline .t { color:var(--dim); flex:none; width:52px; }
 .runline .d { flex:1; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
@@ -27,6 +31,6 @@ h2 { margin:0 0 6px; font-size:11px; text-transform:uppercase; letter-spacing:.0
   <button id="open" class="pri" title="open the editor (macros, logs, settings)">Open editor</button></header>
 <section><h2>Loops</h2><div id="loops"></div></section>
 <section><h2>Recent runs</h2><div id="runs"></div></section>
-<section><h2>Activity log</h2><div class="log" id="log"></div></section>
+<section><h2>Activity</h2><div class="act" id="log"></div></section>
 <script src="popup.js"></script>
 </body></html>

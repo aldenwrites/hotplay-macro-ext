@@ -26,7 +26,7 @@ document.body.addEventListener('click', e => { const r = e.target.closest('[data
 
 async function render() {
   let S, L;
-  try { [S, L] = await Promise.all([api('state'), api('log')]); }
+  try { [S, L] = await Promise.all([api('state'), api('activity')]); }
   catch (e) { $('loops').innerHTML = `<div class="bad">${esc(e.message)}</div>`; return; }
   const byName = new Map(S.macros.map(m => [m.name, m.id]));
   const W = S.watchers || [], busy = Object.entries(S.busy || {}).filter(([, b]) => b.kind === 'run');
@@ -46,8 +46,12 @@ async function render() {
       <span class="t">${clock(r.started)}</span><span class="${r.ok ? 'ok' : 'bad'}">${r.ok ? '✓' : '✗'}</span>
       <span class="d"><b>${esc(r.macro)}</b> <span class="dim">${esc(what)}</span></span></div>`;
   }).join('') : '<div class="empty">No runs yet.</div>';
-  const lines = (L.log || []).slice(-40).reverse();
-  $('log').textContent = lines.length ? lines.map(localLine).join('\n') : 'Nothing logged since the extension started.';
+  // oldest at the top, newest at the bottom (it reads like a story); stays scrolled to the end
+  const A = (L.activity || []).slice(-80), box = $('log');
+  const atEnd = box.scrollHeight - box.scrollTop - box.clientHeight < 30;
+  const html = A.length ? A.map(a => `<div class="ev ${esc(a.kind)}"><span class="t">${clock(a.t)}</span><span class="x">${esc(a.text)}</span></div>`).join('')
+    : '<div class="empty">Nothing yet. Start a loop or run a macro and every step shows up here.</div>';
+  if (box._html !== html) { box.innerHTML = html; box._html = html; if (atEnd || !box._init) box.scrollTop = box.scrollHeight; box._init = true; }
 }
 render();
 setInterval(render, 2000);

@@ -27,7 +27,9 @@ you measure comes from *extension vs CDP*, not from different macro logic.
 1. `git clone https://github.com/aldenwrites/hotplay-macro-ext`
 2. `chrome://extensions` → switch on **Developer mode** → **Load unpacked** → pick the folder.
 3. Click the extension's toolbar button: a popup shows what it is doing (loops with their state, recent
-   runs, the activity log). **Open editor**, or a click on a macro there, opens the editor (on that macro).
+   runs, and the **Activity** timeline in plain sentences: *Scanning for a new ad* → *Ad on screen:
+   brand.com, 0:15 long* → *Starting macro "x"* → *Step 2/9: click the "Shop now" button — ✓ opened a
+   new tab* → *Macro finished ✓*, and why an ad was **not** clicked when it was not). **Open editor**, or a click on a macro there, opens the editor (on that macro).
 
 Keep Developer mode **on**. Chrome 157 disables an unpacked extension that reloads itself
 (`unsupportedDeveloperExtension`) when Developer mode is off.
@@ -79,6 +81,10 @@ that run opened.
 
   hotplay would read and write these over the browser's DevTools port (the extension's
   `service_worker` target). That adapter is **not** written: nothing here changes hotplay.
+- **Two ads of the same length are two ads.** The "never click the same ad twice" check compared only
+  the ad's length, so a second 15 s ad within ~2 min was skipped without a word (many ads are exactly
+  15 s or 30 s). It now also compares who the ad is from (the advertiser link / button text); same
+  length and same advertiser is still skipped, and the Activity log says so.
 - **The video is resumed after each ad/video round.** Clicking an ad's button pauses YouTube. On the
   fleet, hotplay presses play again; an extension runs without hotplay, so it does this itself: right
   after the round, and for 90 s after it (a pause the round left behind). A pause long after a round is
@@ -122,6 +128,9 @@ It is the same page hotplay-macro serves at `/testpage`:
 
 - **ad loop on a fake player** (ads only while playing, the ad's button pauses the video, like YouTube):
   75 s → before the fix 1 round, then paused on the first ad; after it 4 rounds, 4 ok, still playing
+
+- **two different 15 s ads in a row** (fake player, advertisers take turns), 75 s: before the fix 5 ads
+  shown, 1 clicked; after it 4 shown, 4 clicked
 
 **Not tested yet**: the ad and video scans against real YouTube (this needs a signed-in profile with
 ads). The code is the same as the CDP version's.

@@ -25,6 +25,38 @@ const log = (...a) => {
   const line = [new Date().toISOString().replace('T', ' ').slice(0, 19), ...a].join(' ');
   console.log(line); LOG.push(line); if (LOG.length > 500) LOG.shift();
 };
+// What the popup shows: one plain sentence per thing that happened (scanning, ad found, starting the
+// macro, each step, finished, why an ad was not clicked). kind: info | start | ok | bad | warn.
+const ACT = [];
+let actTimer = null;
+const act = (text, kind = 'info') => {
+  ACT.push({ t: Date.now(), text, kind }); if (ACT.length > 400) ACT.splice(0, ACT.length - 400);
+  log('·', text);
+  clearTimeout(actTimer); actTimer = setTimeout(() => chrome.storage.session.set({ act: ACT }).catch(() => {}), 800);
+};
+chrome.storage.session.get('act').then(r => { if (Array.isArray(r.act) && r.act.length) { const mine = ACT.splice(0); ACT.push(...r.act.slice(-400), ...mine); } }).catch(() => {});
+const tabName = w => w === 'newest' ? 'the new tab' : 'the YouTube tab';
+const secs = (a, b) => b !== undefined && b !== null && +b !== +a ? `${a}–${b} s` : `${a} s`;
+function describeStep(s) {
+  const T = s.target || {};
+  const btn = String(T.text || (T.label || '').replace(/ This link opens in new tab$/, '') || T.sel || T.tag || 'button').replace(/\s+/g, ' ').slice(0, 40);
+  switch (s.type) {
+    case 'scan': return s.kind === 'ad' ? 'scan for a new ad' : s.kind === 'video' ? 'scan for a new video' : `scan for the "${btn}" button`;
+    case 'move': return `move the mouse to ${s.x},${s.y} on ${tabName(s.where)}`;
+    case 'click': return `${s.double ? 'double-click' : 'click'} at ${s.x},${s.y} on ${tabName(s.where)}`;
+    case 'button': return `click the "${btn}" button${s.alts && s.alts.length ? ` (or ${s.alts.length} other${s.alts.length > 1 ? 's' : ''})` : ''} on ${tabName(s.where)}`;
+    case 'wait': return `wait ${secs(+s.sec || 1, s.to)}${s.where ? ` on ${tabName(s.where)}` : ''}`;
+    case 'scroll': return `scroll ${+s.dy < 0 ? 'up' : 'down'} ${Math.abs(+s.dy)} px on ${tabName(s.where)}`;
+    case 'close': return `close ${tabName(s.where)}`;
+    case 'newtab': return `open a new tab${s.url ? ` (${s.url})` : ''}`;
+    case 'goto': return `open ${s.url} on ${tabName(s.where)}`;
+    case 'back': return `go back on ${tabName(s.where)}`;
+    case 'key': return `press ${s.key} on ${tabName(s.where)}`;
+    default: return s.type;
+  }
+}
+// a step's result without the "PRIME www.youtube.com:" prefix
+const stepResult = d => String(d || '').replace(/^(PRIME|NEWEST)\s+\S+:\s*/, '').replace(/\s+/g, ' ').slice(0, 140);
 
 function withTimeout(p, ms, what) {
   let t;
@@ -227,7 +259,9 @@ const PAGE_PLAYER = `(() => {
   return { ad, badge, player: !!pl, vid: (!ad && vd && vd.video_id) || new URL(location.href).searchParams.get('v') || '',
     title: ad ? '' : String((vd && vd.title) || document.title.replace(/ - YouTube$/, '')).slice(0, 60),
     t: v ? Math.round(v.currentTime * 10) / 10 : null, dur: v && isFinite(v.duration) ? Math.round(v.duration * 10) / 10 : null,
-    paused: v ? v.paused : null, ended: v ? v.ended : null };
+    paused: v ? v.paused : null, ended: v ? v.ended : null, host: location.host,
+    adKey: ad ? [...document.querySelectorAll('.ytp-visit-advertiser-link, [id^="visit-advertiser-link"], .ytp-ad-visit-advertiser-button, button[id^="ad-button"], .ytp-ad-button-vm')]
+      .map(e => (e.innerText || '').replace(/\s+/g, ' ').trim()).filter(Boolean).filter((x, i, a) => a.indexOf(x) === i).join(' | ').slice(0, 80) : '' };
 })()`;
 // Clicking an ad's button pauses YouTube. On the fleet hotplay pressed play again; here nothing would, so
 // the video stayed paused after the first round, no further ad came, and the scan never fired again.
@@ -1175,6 +1209,7 @@ class App {
     const d = this.driver(profile);
     d.cancel = false;
     log(`${profile}: ${watch ? 'scan fired, ' : ''}run "${m.name}" (steps ${from + 1}-${to}) by ${by}`);
+    if (!playId) act(`Starting macro "${m.name}"${to - from > 1 ? ` (steps ${from + 1}–${to} of ${m.steps.length})` : ''}`, 'start');
     const t0 = now(); // tabs opened from here on are this run's, closed at its end
     try {
       this.lease(profile, m.name);
@@ -1196,10 +1231,12 @@ class App {
         try {
           const detail = await withTimeout(d.step(s), Math.max(60_000, ((+s.to || +s.sec || 0) + 30) * 1000), s.type);
           run.steps.push({ i: i + 1, type: s.type, ok: true, ms: now() - t0, detail });
+          if (!playId) act(`Step ${i + 1}/${m.steps.length}: ${describeStep(s)} — ✓ ${stepResult(detail)}`, 'ok');
           for (let k = 1; k <= skip; k++) run.steps.push({ i: i + 1 + k, type: 'button', ok: true, ms: 0, detail: 'or-button: handled together with the step above' });
           i += skip;
         } catch (e) {
           run.steps.push({ i: i + 1, type: s.type, ok: false, ms: now() - t0, detail: e.message });
+          if (!playId) act(`Step ${i + 1}/${m.steps.length}: ${describeStep(s)} — ✗ ${stepResult(e.message)}`, 'bad');
           throw Object.assign(e, { atStep: i + 1 });
         }
         await sleep(rand(250, 600)); // a person does not act instantly either
@@ -1228,6 +1265,8 @@ class App {
       run.ms = now() - run.started;
       this.store.addRun(run);
       log(`${profile}: run "${m.name}" ${run.ok ? 'ok' : 'FAILED — ' + run.error} in ${fmtAge(run.ms)}`);
+      if (!playId) act(run.ok ? `Macro "${m.name}" finished ✓ in ${fmtAge(run.ms)}${run.closedTabs ? ` · closed ${run.closedTabs} tab${run.closedTabs > 1 ? 's' : ''} it opened` : ''}`
+        : `Macro "${m.name}" failed${run.error === 'stopped' ? ': stopped' : ` at ${run.error}`}`, run.ok ? 'ok' : 'bad');
     }
     return run.ok;
   }
@@ -1281,10 +1320,10 @@ class App {
   async resumeAfterRound(w) {
     try {
       const r = await this.driver(w.profile).resumePrime();
-      if (r === 'resumed') { w.resumes = (w.resumes || 0) + 1; log(`${w.profile}: the video was paused after the round → pressed play`); }
+      if (r === 'resumed') { w.resumes = (w.resumes || 0) + 1; act('The video was paused after the macro → pressed play'); }
     } catch (e) { log(`${w.profile}: could not resume the video after the round: ${e.message}`); }
   }
-  unwatch(w, why) { w.stopped = true; w.end = why; if (this.watchers.get(w.key) === w) { this.watchers.delete(w.key); this.saveWatchers(); } }
+  unwatch(w, why) { if (!w.stopped) act(`Loop "${(this.store.get(w.macroId) || {}).name || '?'}" ended: ${why}`, why === 'stopped' ? 'info' : 'warn'); w.stopped = true; w.end = why; if (this.watchers.get(w.key) === w) { this.watchers.delete(w.key); this.saveWatchers(); } }
 
   async watchLoop(w) {
     const d = this.driver(w.profile);
@@ -1310,6 +1349,12 @@ class App {
         try {
           const c = await this.driver(w.profile).probePlayer(sc), prev = w.prevC;
           w.prevC = { ad: c.ad, badge: c.badge, dur: c.dur, t: c.t, vid: c.vid }; w.lastScan = now(); w.err = null;
+          if (w.lastErr) { w.lastErr = null; act('The YouTube tab answers again — scanning'); }
+          if (!w.announced) { w.announced = true; act(`Scanning for a new ${sc.kind} on the YouTube tab${c.player ? '' : ` — but this tab (${c.host || '?'}) has no YouTube player: open a YouTube video in the first tab, or pin the YouTube tab`}`, c.player ? 'info' : 'warn'); }
+          else if (!c.player && !w.noPlayerSaid) { w.noPlayerSaid = true; act(`The watched tab (${c.host || '?'}) has no YouTube player — nothing to scan`, 'warn'); }
+          if (c.player) w.noPlayerSaid = false;
+          if (sc.kind === 'ad' && c.ad && !(prev && prev.ad)) act(`Ad on screen: ${c.adKey || c.badge || 'an ad'}${c.dur > 0 ? `, ${fmtClock(c.dur)} long` : ''}${c.paused ? ' (paused)' : ''}`);
+          if (sc.kind === 'ad' && !c.ad && prev && prev.ad) act('The ad is over');
           this.saveWatchersSoon();
           // a new ad: an ad is showing and it was not, or its length changed, its time jumped back,
           // or its "Ad 1 of 2" badge changed (the next ad of a break). A new video: another video id.
@@ -1328,41 +1373,66 @@ class App {
             // counter, its time did not start again
             // (one probe that misses the ad-showing class, or a label change, must not re-fire it)
             const L = w.lastAd;
-            if (L && !(L.dur > 0) && c.ad && c.dur > 0 && now() - L.at < 600_000 && q && off === 0 && !(c.t != null && q.t != null && c.t < q.t - 1)) L.dur = c.dur; // still that ad
-            if (isNew && L && now() - L.at < ((L.dur || 0) + 120) * 1000 && c.dur > 0 && L.dur > 0 && Math.abs(c.dur - L.dur) <= 1.5 && (!ca || !L.n || ca === L.n) && c.t != null && L.t != null && c.t >= L.t - 1) isNew = false;
+            const stillThat = L && c.ad && now() - L.at < 600_000 && q && off === 0 && !(c.t != null && q.t != null && c.t < q.t - 1);
+            if (stillThat && !(L.dur > 0) && c.dur > 0) L.dur = c.dur; // still that ad
+            if (stillThat && !L.key && c.adKey) L.key = c.adKey;          // its advertiser shows a moment later
+            // the same length alone does not make it the same ad (many ads are exactly 15 s or 30 s): who
+            // the ad is from decides when both are known; when one is not known yet, it is checked again
+            // on the next looks while the ad is still on screen
+            if (isNew && L && now() - L.at < ((L.dur || 0) + 120) * 1000 && c.dur > 0 && L.dur > 0 && Math.abs(c.dur - L.dur) <= 1.5 && (!ca || !L.n || ca === L.n) && c.t != null && L.t != null && c.t >= L.t - 1) {
+              if (c.adKey && L.key && c.adKey !== L.key) { /* another advertiser: a new ad */ }
+              else {
+                isNew = false;
+                w.recheck = !(c.adKey && L.key);
+                act(`Not clicking this ad: it looks like the one already clicked ${fmtAge(now() - L.at)} ago (same length ${fmtClock(c.dur)}${c.adKey && L.key ? `, same advertiser ${c.adKey}` : ''})${w.recheck ? ' — checking again once its advertiser shows' : ''}`, 'warn');
+              }
+            } else if (w.recheck && c.ad && !isNew) {
+              if (c.adKey && L && L.key && c.adKey !== L.key) { isNew = true; w.recheck = false; act(`It is a different ad after all (${c.adKey}, not ${L.key})`); }
+              else if (c.adKey && L && L.key) w.recheck = false;
+            }
+            if (!c.ad) w.recheck = false;
           }
           else { isNew = !c.ad && !!c.vid && c.vid !== w.lastVid; if (!c.ad && c.vid && c.vid !== w.lastVid) { w.lastVid = c.vid; this.saveWatchersSoon(); } }
-          if (isNew) { w.pending = descPlayer(c); w.pendingC = c; }
-          if (sc.kind === 'ad' && !c.ad) w.pending = null; // the ad ended before it could fire
+          if (isNew) { w.pending = descPlayer(c); w.pendingC = c; w.waitSaid = false; }
+          if (sc.kind === 'ad' && !c.ad && w.pending) { w.pending = null; act('The ad ended before the macro could start', 'warn'); } // the ad ended before it could fire
+          if (w.pending && now() < readyAt && !w.waitSaid) { w.waitSaid = true; act(`New ${sc.kind} found — waiting ${Math.ceil((readyAt - now()) / 1000)} s (cooldown) before starting the macro`); }
           if (w.pending && now() >= readyAt) {
             const what = w.pending; w.pending = null;
             // the ad it fires on: its length may only be known a probe later (a fresh page), so take the
             // first known one, and keep filling it in after the round (see below)
             if (sc.kind === 'ad') { const pc = w.pendingC || c; w.lastAd = { at: now(), dur: c.dur > 0 ? c.dur : pc.dur, t: Math.min(c.t ?? Infinity, pc.t ?? Infinity), n: adCounter(c.badge) || adCounter(pc.badge) }; if (!isFinite(w.lastAd.t)) w.lastAd.t = null; }
             w.fired++; w.lastFired = now(); w.state = `fired on ${what}`; this.saveWatchersSoon();
+            act(sc.kind === 'ad' ? `New ad found: ${c.adKey || c.badge || 'an ad'}${c.dur > 0 ? `, ${fmtClock(c.dur)} long` : ''}` : `New video started: ${c.title || c.vid}`, 'start');
             const pre = [{ i: k + 1, type: 'scan', ok: true, ms: 0, detail: `new ${sc.kind}: ${what}${sc.kind === 'ad' && w.lastAd ? ` [len ${w.lastAd.dur ?? '?'}s at ${w.lastAd.t ?? '?'}s]` : ''}${w.fired > 1 ? ` (fired ${w.fired}× since ${new Date(w.since).toLocaleString()})` : ''}` }];
             const ok = await this.runOne({ macroId: w.macroId, profile: w.profile, by: w.by }, { from: k + 1, pre, watch: w, since: 0 });
             if (!ok) w.failed++;
             readyAt = now() + Math.max(sc.cooldown, ok ? 0 : 30) * 1000;
             w.resumeUntil = now() + 90_000;
             await this.resumeAfterRound(w);
+            act(`Back to scanning for a new ${sc.kind}`);
             continue;
           }
           // a pause that the round left behind (the ad's click, a tab switch) is undone; a pause long after
           // a round is the person's and is left alone
           if (c.paused && !c.ended && now() < (w.resumeUntil || 0)) await this.resumeAfterRound(w);
           w.state = `waiting for a new ${sc.kind} · now: ${descPlayer(c)}${w.pending ? ` · fires in ${Math.ceil((readyAt - now()) / 1000)}s` : ''}`;
-        } catch (e) { w.state = `scan error (retrying): ${e.message}`; w.err = e.message; await sleep(3000); }
+        } catch (e) {
+          w.state = `scan error (retrying): ${e.message}`; w.err = e.message;
+          if (w.lastErr !== e.message) { w.lastErr = e.message; act(`Can't read the YouTube tab: ${e.message} — retrying`, 'bad'); }
+          await sleep(3000);
+        }
         await sleep(sc.every * 1000);
         continue;
       }
       try {
+        if (!w.announced) { w.announced = true; act(`Scanning for ${describeStep(sc).replace(/^scan for /, '')}`); }
         const f = await this.driver(w.profile).probe(sc);
         w.lastScan = now(); w.err = null;
         if (f && f.box) {
           gone = 0;
           if (w.armed && now() >= readyAt) {
             w.armed = false; w.fired++; w.lastFired = now(); w.state = 'fired: running the steps after Scan'; this.saveWatchersSoon();
+            act(`Button found: ${f.desc}`, 'start');
             const pre = [{ i: k + 1, type: 'scan', ok: true, ms: 0, detail: `found ${f.desc}${w.fired > 1 ? ` (fired ${w.fired}× since ${new Date(w.since).toLocaleString()})` : ''}` }];
             const ok = await this.runOne({ macroId: w.macroId, profile: w.profile, by: w.by }, { from: k + 1, pre, watch: w, since: 0 });
             if (!ok) w.failed++;
@@ -1372,7 +1442,7 @@ class App {
           }
           w.state = !w.armed ? 'waiting for the button to go away before it can fire again' : `cooling down ${Math.ceil((readyAt - now()) / 1000)}s`;
         } else {
-          if (!w.armed && ++gone >= 2) { w.armed = true; this.saveWatchersSoon(); }
+          if (!w.armed && ++gone >= 2) { w.armed = true; this.saveWatchersSoon(); act('The button is gone — scanning for it again'); }
           w.state = w.armed ? 'scanning' : 'waiting for the button to go away before it can fire again';
           w.why = f && f.why;
         }
@@ -1492,6 +1562,7 @@ async function route({ method = 'GET', path = '', search = '', body = {} }) {
   if (P === 'state' && M === 'GET') return ok(await app.localState());
   if (P === 'settings') return ok(M === 'POST' ? await app.setSettings(body) : app.cfg);
   if (P === 'log' && M === 'GET') return ok({ log: LOG.slice(-200) });
+  if (P === 'activity' && M === 'GET') return ok({ activity: ACT.slice(-200) });
   if (P === 'export' && M === 'GET') return ok({ macros: app.store.macros });
   if (P === 'import' && M === 'POST') {
     // macros.json from hotplay-macro (CDP) or from another copy of this extension; same ids replace
