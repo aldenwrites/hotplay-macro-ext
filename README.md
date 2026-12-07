@@ -51,9 +51,14 @@ The editor behaves like hotplay-macro's (see its README for every detail):
   restarts itself after an error.
 - **Runs**: each step's result with what was under the mouse, plus a picture of the page when a run
   failed. **Logs**: success rates, grouped errors, per macro × profile.
+- **Export / Import** (next to the macro picker):
+  - **Export**: the open macro as `<name>.json`, unsaved changes included
+  - **Export all**: every saved macro as `macros.json`
+  - **Import…**: a single macro, a `macros.json`, or a plain list of macros. A macro with the same id
+    replaces the existing one; the first new macro opens in the editor.
+  The file format is hotplay-macro's, so a file exported here runs in the CDP version and the other way round.
 - **Settings**: the profile name used in runs and logs (name it after the slot you compare with, e.g.
-  `gc-03`), and **Export / Import `macros.json`**. The file format is hotplay-macro's, so the same macro
-  can run on both.
+  `gc-03`). Export / Import all is also here.
 
 **PRIME** is the pinned YouTube watch tab (hotplay pins the tab it keeps playing), else the first YouTube
 watch tab, else the first tab. **NEWEST** is the most recently opened tab; during a run, only tabs
@@ -103,6 +108,9 @@ It is the same page hotplay-macro serves at `/testpage`:
 - **24/7 loop** (Scan, *any words · same place*, blinking CTA with changing words, decoys present):
   7 rounds, each clicked the real CTA and closed its tab, 0 decoys. **The extension was restarted
   mid-test and the loop resumed by itself**
+- **export / import**: a single-macro file and a two-macro `macros.json` imported through the button;
+  Export and Export all downloaded the right macros; an exported file re-imported (same id replaced, no
+  duplicate); a file with no macros is refused with a message
 - editor and Logs pages load inside the extension and show the live picture, macros, runs and logs,
   with no page errors
 

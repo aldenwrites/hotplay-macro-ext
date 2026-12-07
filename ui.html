@@ -132,6 +132,11 @@ button.viewbtn.on.prime { background:#1f3b2a; border-color:#3fbf7f; } button.vie
       <select id="macroSel"></select>
       <button id="newMacro">New</button>
       <button id="delMacro" class="danger">Delete</button>
+      <span style="flex:1"></span>
+      <button id="expOne" title="download this macro as a .json file">Export</button>
+      <button id="expAll" title="download every macro as macros.json">Export all</button>
+      <button id="impBtn" title="import a macro file: one macro, or macros.json from here or from hotplay-macro (CDP)">Import…</button>
+      <input type="file" id="impFile" accept=".json,application/json" hidden>
     </div>
     <div class="bar">
       <input id="mName" placeholder="macro name" style="flex:1">

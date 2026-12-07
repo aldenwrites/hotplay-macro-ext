@@ -427,6 +427,40 @@ $('#save').onclick = async () => {
     M.id = r.macro.id; setDirty(false); await poll(); $('#macroSel').value = M.id; toast('saved');
   } catch (e) { toast(e.message, true); }
 };
+// ---- export / import ----------------------------------------------------------
+// The file format is hotplay-macro's macros.json ({"macros":[…]}). One exported macro is the same
+// shape with one entry, so every file imports here and in the CDP version alike.
+function download(name, obj) {
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob([JSON.stringify(obj, null, 1)], { type: 'application/json' }));
+  a.download = name; document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(a.href), 10_000);
+}
+const fileName = s => (String(s || 'macro').replace(/[^\w.-]+/g, '-').replace(/^-+|-+$/g, '') || 'macro') + '.json';
+$('#expOne').onclick = () => {
+  if (!M || !M.steps.length) return toast('nothing to export: open or record a macro first', true);
+  if (dirty) toast('exported with the unsaved changes');
+  download(fileName(M.name || $('#mName').value), { macros: [{ id: M.id, name: M.name || $('#mName').value || 'macro', steps: M.steps, viewport: M.viewport || null }] });
+};
+$('#expAll').onclick = async () => {
+  try { const j = await api('export'); if (!j.macros.length) return toast('no saved macros yet', true); download('macros.json', j); toast(`${j.macros.length} macro(s) exported`); }
+  catch (e) { toast(e.message, true); }
+};
+$('#impBtn').onclick = () => { if (dirty && !confirm('Discard unsaved changes?')) return; $('#impFile').click(); };
+$('#impFile').onchange = async e => {
+  const f = e.target.files[0]; e.target.value = ''; if (!f) return;
+  try {
+    const j = JSON.parse(await f.text());
+    const list = Array.isArray(j) ? j : Array.isArray(j.macros) ? j.macros : (j && Array.isArray(j.steps)) ? [j] : null;
+    if (!list || !list.length) throw new Error('no macros in this file');
+    const before = new Set(S.macros.map(m => m.id));
+    const r = await api('import', { macros: list });
+    await poll();
+    const fresh = S.macros.find(m => !before.has(m.id)) || S.macros.find(m => list.some(x => x.id === m.id));
+    if (fresh) { openMacro(fresh.id); $('#macroSel').value = fresh.id; }
+    toast(r.msg + (list.some(x => before.has(x.id)) ? ' (same id = replaced)' : ''));
+  } catch (er) { toast('import failed: ' + er.message, true); }
+};
 $('#delMacro').onclick = async () => {
   if (!M.id || !confirm(`Delete "${M.name}"?`)) return;
   await api(`macros/${M.id}/delete`, {}); openMacro(null); poll();
